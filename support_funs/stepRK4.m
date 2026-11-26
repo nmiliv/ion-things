@@ -1,4 +1,4 @@
-function [initParticle] = stepRK4(particle, tstep, forcesX, forcesY, cellDeltas) % inputs might be a little redundant but throwing the kitchen sink at this for now
+function [initParticle] = stepRK4(particle, tstep, forcesX, forcesY, maxes) % inputs might be a little redundant but throwing the kitchen sink at this for now
 % holy cow, can't believe i'm actually writing an RK4 algorithm
 
 % oh hmm RK4 is for a first order DE, and we've got a second order one
@@ -17,21 +17,17 @@ function [initParticle] = stepRK4(particle, tstep, forcesX, forcesY, cellDeltas)
 
 % F(x)/m is sorta like the 'source' function here, i think?
 
-[subdivs, fracs] = subFracs(particle(1:2), cellDeltas);
 l1 = tstep * particle(3:4);
-k1 = tstep * [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]./particle(5);
+k1 = tstep * lerp2d2(particle(1:2), maxes, forcesX, forcesY);
 
-[subdivs, fracs] = subFracs(particle(1:2) + 0.5*l1, cellDeltas);
 l2 = tstep * (particle(3:4) + 0.5 * k1);
-k2 = tstep * [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]./particle(5);
+k2 = tstep * lerp2d2(particle(1:2) + 0.5*l1, maxes, forcesX, forcesY);
 
-[subdivs, fracs] = subFracs(particle(1:2) + 0.5*l2, cellDeltas);
 l3 = tstep * (particle(3:4) + 0.5 * k2);
-k3 = tstep * [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]./particle(5);
+k3 = tstep * lerp2d2(particle(1:2) + 0.5*l2, maxes, forcesX, forcesY);
 
-[subdivs, fracs] = subFracs(particle(1:2) + l3, cellDeltas);
 l4 = tstep * (particle(3:4) + k3);
-k4 = tstep * [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]./particle(5);
+k4 = tstep * lerp2d2(particle(1:2) + l3, maxes, forcesX, forcesY);
 
 particle(1:4) = particle(1:4) + ([l1,k1] + 2.*[l2,k2] + 2.*[l3,k3] + [l4,k4])./6;
 initParticle = particle;

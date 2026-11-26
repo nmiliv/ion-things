@@ -1,5 +1,6 @@
 clc;
 clear;
+addpath("support_funs/");
 
 % TODO make sure the whole timestep thing isn't going wrong. break the
 % kinematics out into functions and make another tester for it (compare
@@ -11,10 +12,10 @@ clear;
 % to 'display' properly. Also means that (x,y) translates nicely to
 % (row,col) format.
 pnum = 500; % number of particles each iteration
-grain = [400, 80]; % (x,y) ordered pair of cells in each direction
+grain = [200, 40]; % (x,y) ordered pair of cells in each direction
 % we'll assume that eveything starts at the origin, quadrant 1.
 maxes = [0.02, 0.002]; % max axial, radial distance
-cellDeltas = maxes./grain;
+cellDeltas = maxes./(grain - 1);
 maxSimSteps = 6000; % TODO wait this should be reactive to mesh size bc we can prove a particle mut take at least 3*n steps to cross the sim
 % this'll need to be bigger than 3*n tho, bc particles might loop around or
 % something idk. honestly this hard limit should get removed.
@@ -28,7 +29,7 @@ accelPot = -400;
 sheathPot = plasmaPot - 0.5 * elecTemp;
 currentBeamlet = 0.5*1e-4; % amps
 
-fixedPots = zeros(grain+1);
+fixedPots = zeros(grain);
 % pretty values: plasma 1600, screen 2000, accel -100
 % add fixed potentials here. a fixed potential of zero will indicate that
 % there is no solid there and the potential should not be fixed (i.e. is a
@@ -86,7 +87,7 @@ init thing
 massCharge = (2.1802*10^-6)/(1.602*10^-0); % mass / charge
 vBohm = 1 * sqrt(elecTemp / massCharge);
 ogParticles = [ones(pnum, 1) * 2 * cellDeltas(1), ...
-    linspace(0,0.9999999999*maxes(2),pnum)', ...
+    linspace(0.00000001,0.9999999999*maxes(2),pnum)', ...
     ones(pnum, 3) .* [vBohm, 0, massCharge]];
 % also it's supposed to be m = 6.6335*10^-10, c = 1.602*10^-3 for argon but uhh in
 % the name of pretty graphics we're gonna ignore that
@@ -125,12 +126,12 @@ boltzmann = 1.38065 * 10^-23;
 lenDebye = eps0 * boltzmann * elecTemp / (1.92*10^-19)^2;
 
 % arrays that will be used to keep track of things later
-newSpace = zeros(grain+1);
+newSpace = zeros(grain);
 oldSpace = (newSpace + 1) * 2 * spaceTolerance; % just need to make sure this isn't the same as newspace, will get reset later (i.e. tricking the while loop into running the first time)
 oldPots = fixedPots;
-newPots = zeros(grain+1);
-efieldx = zeros(grain+1);
-efieldy = zeros(grain+1);
+newPots = zeros(grain);
+efieldx = zeros(grain);
+efieldy = zeros(grain);
 
 
 xTraces = zeros(maxSimSteps, pnum);
@@ -164,7 +165,7 @@ while max(max(abs(oldSpace - newSpace))) > spaceTolerance && spaceIters < maxSpa
 
     oldSpace = newSpace;
     % particles will behave based on oldspace, particle behaviour will be used to inform newspace
-    newSpace = zeros(grain+1);
+    newSpace = zeros(grain);
 
     
     [newPots, potIters] = calcPotsJacobi2(fixedPots, oldPots, oldSpace, plasmaPot, elecTemp, cellDeltas, potTolerance, maxPotIters);
@@ -176,14 +177,14 @@ while max(max(abs(oldSpace - newSpace))) > spaceTolerance && spaceIters < maxSpa
     % calculate efield
     % ugh this could probably be parallelized in some way as well but
     % whatever
-    for xIndex = 1:grain(1)+1
-        for yIndex = 1:grain(2)+1
+    for xIndex = 1:grain(1)
+        for yIndex = 1:grain(2)
             % TODO yeah i think a hard clip would be better than a mirror
             % here
             xDown = max(xIndex(1) - 1, 1);
-            xUp = min(xIndex(1) + 1, grain(1) + 1);
-            yDown = mirror(yIndex - 1, 1, grain(2) + 1);
-            yUp = mirror(yIndex + 1, 1, grain(2) + 1);
+            xUp = min(xIndex(1) + 1, grain(1));
+            yDown = mirror(yIndex - 1, 1, grain(2));
+            yUp = mirror(yIndex + 1, 1, grain(2));
             efieldx(xIndex, yIndex) = -(-oldPots(xDown, yIndex) + oldPots(xUp, yIndex)) / cellDeltas(1);
             efieldy(xIndex, yIndex) = -(-oldPots(xIndex, yDown) + oldPots(xIndex, yUp)) / cellDeltas(2);
             
@@ -205,33 +206,36 @@ while max(max(abs(oldSpace - newSpace))) > spaceTolerance && spaceIters < maxSpa
         temptraces(1,:) = [particle(1:2)];
         
 
-        % currently the particles are advanced using the 'leapfrog' method,
-        % which is a slight improvement over the euler method while adding
-        % basically no complexity. Essentially the velocity between time
-        % steps is used (i.e. average velocity) instead of velocity at some
-        % specific time step. this means the velocity values have to be
-        % 'primed' by setting them to the n=1/2 value
-        tstep = getStepDivSpace(particle(3), particle(4), cellDeltas(1), cellDeltas(2));
-        [subdivs, fracs] = subFracs(particle(1:2), cellDeltas);
-        accels = [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), efieldx),...
-            lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), efieldy)] ./ particle(5);
+
+        % cave johnson here. we've run into some issues while testing the
+        % leapfrog method of resolving the kinematics. tried adding energy
+        % conservation, helped a decent amount, but not good enough for
+        % aperture. leapfrog is now fired, we're using runge-kutta 4 now.
+        % Thanks stack overflow. Some comments will be left for posterity.
+
+        % posterity comment:
         % my ass should NOT be out debugging this late T.T
         % there's allegedly some indexing issue out here
         % update from a couple weeks later: I think the indexing issue is
         % fixed. Honestly can't remember what that was about.
-        particle(3:4) = particle(3:4) + accels * tstep / 2;
-        % TODO still not sure how half-stepping works with the whole
-        % adaptive tstep thing.
-
-        % fprintf('Running particle %g\n', pIndex)
+        
         while (step < maxSimSteps) && all(particle(1:2) >= 0) && all(particle(1:2) < maxes)
+            tstep = getStepDivSpace(particle(3), particle(4), cellDeltas(1), cellDeltas(2));
+            
+            % TODO issue with RK4 here, seems to be instantly accelerating 
+            % particles to like 8 km/s out of nowhere lol
+            particle = stepRK4(particle, tstep, efieldx, efieldy, cellDeltas);
+            mirrorPos = mirror(particle(2), 0, maxes(2));
+            if mirrorPos ~= particle(2)
+                particle(2) = mirrorPos;
+                particle(4) = -particle(4);
+            end
+            
             [subdivs, fractions] = subFracs(particle(1:2), cellDeltas);
-            accels = [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), efieldx),...
-                lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), efieldy)] ./ particle(5);
-
-            % TODO check for collisions here!
-            if subdivs(1) > 1 && subdivs(1) < grain(1) - 2 && ...
-                    fixedPots(subdivs(1) + 1 + round(fracs(1)), subdivs(2) + 1 + round(fracs(2))) ~= 0
+            
+            % check for collisions here!
+            if subdivs(1) > 1 && subdivs(1) < grain(1) - 3 && ...
+                    fixedPots(subdivs(1) + 1 + round(fractions(1)), subdivs(2) + 1 + round(fractions(2))) ~= 0
                 % fprintf("collision!\n");
                 break;
 
@@ -249,18 +253,6 @@ while max(max(abs(oldSpace - newSpace))) > spaceTolerance && spaceIters < maxSpa
             % current entering the sheath or just the current that makes it
             % out through the beamlet
 
-            tstep = getStepDivSpace(particle(3), particle(4), cellDeltas(1), cellDeltas(2));
-            
-            particle(1:2) = particle(1:2) + particle(3:4) * tstep;
-            mirrorPos = mirror(particle(2), 0, maxes(2));
-            particle(3:4) = particle(3:4) + accels * tstep;
-            if mirrorPos ~= particle(2)
-                particle(2) = mirrorPos;
-                particle(4) = -particle(4);
-            end
-
-            
-            
             
             % ugh things are still broken here
             % TODO add energy conservation step!
@@ -295,8 +287,8 @@ while max(max(abs(oldSpace - newSpace))) > spaceTolerance && spaceIters < maxSpa
     ax = nexttile;
     quiver(efieldx', efieldy')
     ax.DataAspectRatio = dispRatio;
-    xlim(ax, [0,grain(1)+2]);
-    ylim(ax, [0,grain(2)+2]);
+    xlim(ax, [0,grain(1)+1]);
+    ylim(ax, [0,grain(2)+1]);
     ax = nexttile;
     s = pcolor(oldPots');
     s.FaceColor = 'interp';

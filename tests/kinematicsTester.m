@@ -1,7 +1,9 @@
+addpath("../support_funs/")
+
 initV = 1;
-initR = 0.3;
-simTime = 20;
-maxSteps = 200;
+initR = 0.5;
+simTime = 200;
+maxSteps = 1500;
 
 particleLFOld = [1 - initR, 1, 0, initV, 1];
 particleLF1 = [1 - initR, 1, 0, initV, 1, 0];
@@ -34,12 +36,12 @@ set(G.fig,...
     'Menubar', 'figure', ...
     'NumberTitle', 'off', ...
     'Name', 'figs');
-tiledlayout(1, 2);
-nexttile;
-ax1 = quiver(forcesX', forcesY');
+tiledlayout(1, 1);
 nexttile;
 
 
+trackIndex = 1;
+legNames = [];
 
 
 time = 0;
@@ -47,12 +49,18 @@ step = 0;
 xtraces = zeros(maxSteps,8);
 ytraces = zeros(maxSteps,8);
 while time < simTime && step < maxSteps
-    time = time + 0.1;
+    tstep = getStepDivSpace(initV*sin(initV/initR*time),initV*cos(initV/initR*time),cellDeltas(1),cellDeltas(2));
+    time = time + tstep;
     step = step + 1;
-    xtraces(step,1) = -initR*cos(initV/initR*time)+1;
-    ytraces(step,1) = initR*sin(initV/initR*time)+1;
+    xtraces(step,trackIndex) = -initR*cos(initV/initR*time)+1;
+    ytraces(step,trackIndex) = initR*sin(initV/initR*time)+1;
 end
+fprintf("true end time: %g, end pos: %g, %g\n", time, xtraces(maxSteps,trackIndex), ytraces(maxSteps,trackIndex));
+trackIndex = trackIndex + 1;
+legNames = [legNames,"true"];
 
+
+%{
 time = 0;
 step = 0;
 particle = particleLFOld;
@@ -64,10 +72,14 @@ while time < simTime && step < maxSteps
     particle(1:4) = leapfrogStepOld(particle, getStepDivSpace(particle(3),particle(4),cellDeltas(1),cellDeltas(2)), [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]);
     step = step + 1;
     time = time + tstep;
-    xtraces(step,2) = particle(1);
-    ytraces(step,2) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+trackIndex = trackIndex + 1;
+legNames = [legNames,"LF old"];
+%}
 
+%{
 time = 0;
 step = 0;
 particle = particleLF1;
@@ -79,10 +91,14 @@ while time < simTime && step < maxSteps
     particle = leapfrogStep1(particle, getStepDivSpace(particle(3),particle(4),cellDeltas(1),cellDeltas(2)), [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]);
     step = step + 1;
     time = time + tstep;
-    xtraces(step,3) = particle(1);
-    ytraces(step,3) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+trackIndex = trackIndex + 1;
+legNames = [legNames,"LF 1"];
+%}
 
+%{
 time = 0;
 step = 0;
 particle = particleEuler;
@@ -92,10 +108,14 @@ while time < simTime && step < maxSteps
     particle = simpleEuler(particle, getStepDivSpace(particle(3),particle(4),cellDeltas(1),cellDeltas(2)), [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]);
     step = step + 1;
     time = time + tstep;
-    xtraces(step,4) = particle(1);
-    ytraces(step,4) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+trackIndex = trackIndex + 1;
+legNames = [legNames,"euler"];
+%}
 
+%{
 % LF2 method
 particle = [1 - initR, 1, 0, initV, 1];
 time = 0;
@@ -106,9 +126,12 @@ while time < simTime && step < maxSteps
     particle = leapfrogStep2(particle, getStepDivSpace(particle(3),particle(4),cellDeltas(1),cellDeltas(2)), [lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesX), lerp2d(subdivs(1), fracs(1), subdivs(2), fracs(2), forcesY)]);
     step = step + 1;
     time = time + tstep;
-    xtraces(step,5) = particle(1);
-    ytraces(step,5) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+trackIndex = trackIndex + 1;
+legNames = [legNames,"LF 2"];
+%}
 
 % RK4 method
 particle = [1 - initR, 1, 0, initV, 1];
@@ -116,17 +139,22 @@ time = 0;
 step = 0;
 while time < simTime && step < maxSteps
     tstep = getStepDivSpace(particle(3), particle(4), cellDeltas(1), cellDeltas(2));
-    particle = stepRK4(particle, tstep, forcesX, forcesY, cellDeltas);
+    particle = stepRK4(particle, tstep, forcesX, forcesY, maxes);
     step = step + 1;
     time = time + tstep;
-    xtraces(step,6) = particle(1);
-    ytraces(step,6) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+fprintf("RK4 end time: %g, end pos: %g, %g\n", time, xtraces(maxSteps,trackIndex), ytraces(maxSteps,trackIndex));
+
+trackIndex = trackIndex + 1;
+legNames = [legNames,"RK4"];
 
 
 % define potential energy as distance from (1,1), try energy conservation
 % with some of the leapfrog methods
 
+%{
 time = 0;
 step = 0;
 particle = particleLFOld;
@@ -140,9 +168,12 @@ while time < simTime && step < maxSteps
     particle(3:4) = particle(3:4) .* sqrt(2 * (initE - sqrt(sum((particle(1:2) - 1).^2))) / sum(particle(3:4).^2));
     step = step + 1;
     time = time + tstep;
-    xtraces(step,7) = particle(1);
-    ytraces(step,7) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+trackIndex = trackIndex + 1;
+legNames = [legNames,"LF old CoE"];
+%}
 
 particle = [1 - initR, 1, 0, initV, 1];
 time = 0;
@@ -155,17 +186,26 @@ while time < simTime && step < maxSteps
     particle(3:4) = particle(3:4) .* sqrt(2 * (initE - sqrt(sum((particle(1:2) - 1).^2))) / sum(particle(3:4).^2));
     step = step + 1;
     time = time + tstep;
-    xtraces(step,8) = particle(1);
-    ytraces(step,8) = particle(2);
+    xtraces(step,trackIndex) = particle(1);
+    ytraces(step,trackIndex) = particle(2);
 end
+fprintf("LF2 end time: %g, end pos: %g, %g\n", time, xtraces(maxSteps,trackIndex), ytraces(maxSteps,trackIndex));
 
+trackIndex = trackIndex + 1;
+legNames = [legNames,"LF 2 CoE"];
 
-ax2 = plot(xtraces, ytraces);
-legend("true","LF Old", "LF 1", "Euler", "LF2", "RK4", "LF Old CoE", "LF2 CoE");
+X = meshgrid(0:cellDeltas(1):maxes(1));
+Y = meshgrid(0:cellDeltas(2):maxes(2))';
+hold on;
+quiver(X, Y, forcesX', forcesY');
+plot(xtraces, ytraces);
+axis equal
+legend(["forces", legNames]);
+hold off;
 
 
 % stress testing:
-stress = 10000;
+stress = 5000;
 fprintf("RK4: ");
 tic
 for index = 1:stress
@@ -174,7 +214,7 @@ for index = 1:stress
     step = 0;
     while step < maxSteps
         tstep = getStepDivSpace(particle(3), particle(4), cellDeltas(1), cellDeltas(2));
-        particle = stepRK4(particle, tstep, forcesX, forcesY, cellDeltas);
+        particle = stepRK4(particle, tstep, forcesX, forcesY, maxes);
         step = step + 1;
         time = time + tstep;
         xtraces(step,6) = particle(1);
@@ -183,6 +223,7 @@ for index = 1:stress
 end
 toc
 
+%{
 fprintf("LF old: ");
 tic
 for index = 1:stress
@@ -204,6 +245,7 @@ for index = 1:stress
     end
 end
 toc
+%}
 
 fprintf("LF2: ");
 tic
